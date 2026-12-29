@@ -63,6 +63,7 @@ These packages are pulled in by the libraries above and are shipped with the app
 |---|---|---|
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) tiles | The map | Map data © OpenStreetMap contributors, ODbL; [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) |
 | [Open-Meteo](https://open-meteo.com) | Place search and time zones | Data CC BY 4.0, free for non-commercial use; place names from [GeoNames](https://www.geonames.org) (CC BY 4.0) |
+| Cloudflare Web Analytics | Anonymous page-view counts (no cookies), loaded from `static.cloudflareinsights.com` in `index.html` | [Cloudflare terms](https://www.cloudflare.com/website-terms/) and [privacy policy](https://www.cloudflare.com/privacypolicy/) |
 | Google Maps | Only a link that opens Street View on Google's own page | Google's terms apply there |
 
 ## Algorithms and reference data

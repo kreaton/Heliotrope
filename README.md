@@ -31,6 +31,7 @@ It is a Blazor WebAssembly app (.NET 10) that runs entirely in the browser, with
 - The camera view is only as good as the phone's compass, which often points to magnetic rather than true north. Drag sideways, or use *Line up with the sun*, to correct it.
 - Browser notifications only come while the app is open. Use the calendar file for reminders you depend on.
 - The app needs a connection to load, and for the map and the place search.
+- The live site counts page views with Cloudflare Web Analytics, without cookies. Your places and notes are not part of that.
 
 ## Project layout
 
@@ -96,7 +97,7 @@ This project is distributed under the terms of the [MIT License](LICENSE).
 <!-- notices:start -->
 ### Independent development
 
-Heliotrope is an independent, personal project developed by Per Hejndorf. It is not affiliated with, endorsed by or sponsored by OpenStreetMap, Open-Meteo, Google, Apple, Microsoft or any other rights holder. Product names and logos are trademarks of their respective owners and are used only to identify the services and tools the project works with.
+Heliotrope is an independent, personal project developed by Per Hejndorf. It is not affiliated with, endorsed by or sponsored by OpenStreetMap, Open-Meteo, Cloudflare, Google, Apple, Microsoft or any other rights holder. Product names and logos are trademarks of their respective owners and are used only to identify the services and tools the project works with.
 
 ### Third-party notices and asset provenance
 
