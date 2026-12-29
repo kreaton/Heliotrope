@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/.github/" />
+  <Folder Name="/.github/workflows/">
+    <File Path=".github/workflows/deploy.yml" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Heliotrope/Heliotrope.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Heliotrope.Tests/Heliotrope.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,27 @@
+@* The moon as it is lit. South of the equator it is seen the other way up. *@
+<svg class="moon-disc" viewBox="-51 -51 102 102" width="@Size" height="@Size" role="img" aria-label="@Astronomy.PhaseName(Elongation)">
+    <circle r="50" fill="#2b3654" />
+    <path d="@Lit" fill="#e8edf9" transform="@(South ? "rotate(180)" : null)" />
+    <circle r="50" fill="none" stroke="#7f8fb8" stroke-width="2" />
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public double Elongation { get; set; }
+    [Parameter] public bool South { get; set; }
+    [Parameter] public int Size { get; set; } = 28;
+
+    private string Lit
+    {
+        get
+        {
+            // The lit half is bounded by the limb and by the terminator, an ellipse of half width cos(elongation).
+            var e = Astronomy.Norm360(Elongation);
+            var waxing = e < 180;
+            var c = Math.Cos(e * Math.PI / 180);
+            var rx = (Math.Abs(c) * 50).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            var limb = waxing ? 1 : 0;
+            var terminator = c > 0 ? 1 - limb : limb;
+            return $"M0 -50 A50 50 0 0 {limb} 0 50 A{rx} 50 0 0 {terminator} 0 -50 Z";
+        }
+    }
+}

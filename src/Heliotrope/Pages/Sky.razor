@@ -1,0 +1,74 @@
+@page "/sky"
+@inherits StateComponent
+@inject IJSRuntime Js
+
+<PageTitle>Sky – Heliotrope</PageTitle>
+<h1 class="visually-hidden">Sky</h1>
+<div class="sky-page">
+    <video id="sky-video" playsinline muted autoplay></video>
+    <canvas id="sky-canvas" tabindex="0" aria-label="The sky with the paths of the sun and moon. Drag or use the arrow keys to look around."></canvas>
+    <p id="sky-status" role="status"></p>
+    <div class="sky-tools">
+        <button id="sky-camera">Use camera</button>
+        <button id="sky-align" hidden>Line up with the sun</button>
+        <button @onclick="@(() => Look("sun"))">Find sun</button>
+        <button @onclick="@(() => Look("moon"))">Find moon</button>
+        <label>Field of view <input id="sky-fov" type="range" min="30" max="110" value="75" /></label>
+        <a class="button" href="@StreetView" target="_blank" rel="noopener">Street View</a>
+    </div>
+</div>
+
+@code {
+    private SkyDay? _sent;
+
+    // Google's own page, opened facing the sun (or straight ahead when it is down). Needs no key.
+    private string StreetView
+    {
+        get
+        {
+            var s = State.Sun;
+            return $"https://www.google.com/maps/@@?api=1&map_action=pano&viewpoint={State.Place.Lat.ToString("0.#####")},{State.Place.Lon.ToString("0.#####")}&heading={s.Azimuth:0}&pitch={Math.Clamp(s.Altitude, 0, 80):0}";
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await Js.InvokeVoidAsync("tracker.sky.start");
+        if (!ReferenceEquals(_sent, State.Day))
+        {
+            _sent = State.Day;
+            var seasons = State.Seasons;
+            await Js.InvokeVoidAsync("tracker.sky.paths", (object)new object[]
+            {
+                Line("#ff7a6b", "Jun", seasons[0], s => s.Sun, false),
+                Line("#6fd3a0", "Mar/Sep", seasons[1], s => s.Sun, false),
+                Line("#b18cff", "Dec", seasons[2], s => s.Sun, false),
+                Line("#a9c4ff", "Moon", State.Day, s => s.Moon, true),
+                Line("#ffc14d", "Sun", State.Day, s => s.Sun, true),
+            });
+        }
+        SkyPosition sun = State.Sun, moon = State.Moon;
+        await Js.InvokeVoidAsync("tracker.sky.bodies", sun.Altitude, sun.Azimuth, moon.Altitude, moon.Azimuth, Astronomy.Elongation(State.Time), State.Place.Lat < 0);
+    }
+
+    private object Line(string color, string name, SkyDay day, Func<Sample, SkyPosition> body, bool hours) => new
+    {
+        color,
+        name,
+        main = hours,
+        points = day.Samples.Select(s =>
+        {
+            var p = Astronomy.Refract(body(s));
+            var t = TimeZoneInfo.ConvertTime(s.Time, State.Zone);
+            return new { alt = Math.Round(p.Altitude, 2), az = Math.Round(p.Azimuth, 2), label = hours && t.Minute == 0 ? t.ToString("HH:mm") : null };
+        }).ToArray(),
+    };
+
+    private ValueTask Look(string body) => Js.InvokeVoidAsync("tracker.sky.look", body);
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        _ = Js.InvokeVoidAsync("tracker.sky.stop");
+    }
+}

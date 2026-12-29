@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "Heliotrope",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/Heliotrope", "--launch-profile", "http", "--no-launch-browser"],
+      "port": 5196
+    }
+  ]
+}

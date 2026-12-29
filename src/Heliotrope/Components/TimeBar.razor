@@ -1,0 +1,74 @@
+@inherits StateComponent
+@{
+    var day = State.Day;
+    var total = (day.End - day.Start).TotalMinutes;
+    var now = Math.Clamp((State.Time - day.Start).TotalMinutes, 0, total);
+}
+<section class="timebar" aria-label="Date and time">
+    <div class="time-row">
+        <button class="icon" @onclick="() => State.SetDate(State.Date.AddDays(-1))" aria-label="Previous day">‹</button>
+        <input type="date" aria-label="Date" value="@State.Date.ToString("yyyy-MM-dd")" min="1900-01-01" max="2100-12-31" @onchange="PickDate" />
+        <button class="icon" @onclick="() => State.SetDate(State.Date.AddDays(1))" aria-label="Next day">›</button>
+        <output class="clock">@State.Local.ToString("HH:mm")</output>
+        <span class="light-name">@SkyCalculator.Light(Astronomy.SunPosition(State.Time, State.Place.Lat, State.Place.Lon).Altitude)</span>
+        <button class="now @(State.Live ? "on" : "")" @onclick="State.SetNow" aria-pressed="@State.Live">Now</button>
+    </div>
+    <div class="track" data-scrub>
+        <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+                <linearGradient id="light">
+                    @foreach (var (offset, color) in _stops)
+                    {
+                        <stop offset="@offset" stop-color="@color" />
+                    }
+                </linearGradient>
+            </defs>
+            <rect width="1000" height="100" fill="url(#light)" />
+            <line x1="0" x2="1000" y1="50" y2="50" class="horizon" />
+            <path d="@_moon" class="curve moon" />
+            <path d="@_sun" class="curve sun" />
+            <line x1="@N(now / total * 1000)" x2="@N(now / total * 1000)" y1="0" y2="100" class="cursor" />
+        </svg>
+        <input type="range" min="0" max="@N(total - 1)" step="1" value="@N(Math.Floor(now))" aria-label="Time of day" aria-valuetext="@State.Local.ToString("HH:mm")"
+               @oninput="e => State.SetTime(day.Start.AddMinutes(double.Parse((string)e.Value!, System.Globalization.CultureInfo.InvariantCulture)))" />
+    </div>
+    <div class="hours" aria-hidden="true">
+        @for (var h = 0; h <= 24; h += 3)
+        {
+            <span>@h.ToString("00")</span>
+        }
+    </div>
+</section>
+
+@code {
+    private SkyDay? _drawn;
+    private string _sun = "", _moon = "";
+    private List<(string, string)> _stops = [];
+
+    protected override bool ShouldRender() { Draw(); return true; }
+    protected override void OnInitialized() { base.OnInitialized(); Draw(); }
+
+    private void Draw()
+    {
+        var day = State.Day;
+        if (ReferenceEquals(day, _drawn)) return;
+        _drawn = day;
+        var total = (day.End - day.Start).TotalMinutes;
+        double X(Sample s) => (s.Time - day.Start).TotalMinutes / total;
+        string Path(Func<Sample, double> altitude) =>
+            "M" + string.Join("L", day.Samples.Select(s => $"{N(X(s) * 1000)} {N(50 - altitude(s) / 90 * 48)}"));
+        _sun = Path(s => s.Sun.Altitude);
+        _moon = Path(s => s.Moon.Altitude);
+        _stops = day.Samples.Where((_, i) => i % 2 == 0).Select(s => (N(X(s) * 100) + "%", Color(s.Sun.Altitude))).ToList();
+    }
+
+    private static string Color(double alt) => alt switch
+    {
+        > 10 => "#4d86c6", > 6 => "#7a93b4", > 0 => "#d98f45", > -4 => "#b8604a", > -6 => "#4a4fa0", > -12 => "#2b356f", > -18 => "#1a2348", _ => "#0e152c",
+    };
+
+    private void PickDate(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParseExact(e.Value as string, "yyyy-MM-dd", out var date)) State.SetDate(date);
+    }
+}

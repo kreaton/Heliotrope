@@ -1,0 +1,84 @@
+@page "/shadow"
+@inherits StateComponent
+@{
+    var light = _moonlight ? State.Moon : State.Sun;
+    var body = _moonlight ? "moon" : "sun";
+    var height = _fromShadow ? Shadow.Height(_value, light.Altitude) : _value;
+    var length = _fromShadow ? (light.Altitude > 0.05 ? _value : null) : Shadow.Length(_value, light.Altitude);
+    var direction = Shadow.Direction(light.Azimuth);
+}
+<PageTitle>Shadow – Heliotrope</PageTitle>
+<div class="page">
+    <h1>Shadow length</h1>
+    <div class="shadow-form">
+        <label>I know the <select @bind="_fromShadow"><option value="false">object's height</option><option value="true">shadow's length</option></select></label>
+        <label>@(_fromShadow ? "Length" : "Height") <input type="number" min="0.01" max="10000" step="any" value="@N(_value)" @oninput="SetValue" /></label>
+        <label>Unit <select @bind="_unit"><option>m</option><option>cm</option><option>ft</option><option>in</option></select></label>
+        <label>Light from the <select @bind="_moonlight"><option value="false">sun</option><option value="true">moon</option></select></label>
+    </div>
+    @if (height is not { } h || length is not { } len)
+    {
+        <p class="no-shadow">The @body is @(light.Altitude < 0 ? "below the horizon" : "on the horizon") at @State.Local.ToString("HH:mm"), so there is no shadow. Move the time below to when it is up.</p>
+    }
+    else
+    {
+        <p class="answer">@if (_fromShadow) { <text>The object is <strong>@N(h) @_unit</strong> tall.</text> } else { <text>The shadow is <strong>@N(len) @_unit</strong> long.</text> }
+            It points @Deg(direction) (@Compass(direction)), with the @body @Deg(light.Altitude) up. That is @N(len / h) times the height.</p>
+        var scale = Math.Min(470 / len, 170 / h);
+        double sw = len * scale, sh = h * scale;
+        var reach = Math.Max(len, h * 3);
+        <div class="shadow-views">
+            <figure>
+                <svg viewBox="0 0 600 240" role="img" aria-label="The object and its shadow from the side">
+                    <rect y="205" width="600" height="35" class="ground" />
+                    <line x1="60" y1="@N(205 - sh)" x2="@N(60 + sw)" y2="205" class="ray" />
+                    <rect x="54" y="@N(205 - sh)" width="6" height="@N(sh)" class="object" />
+                    <line x1="60" y1="207" x2="@N(60 + sw)" y2="207" class="cast" />
+                    <text x="66" y="@N(Math.Max(14, 205 - sh - 6))">@N(h) @_unit</text>
+                    <text x="@N(Math.Max(75, 60 + sw / 2))" y="230" text-anchor="middle">@N(len) @_unit</text>
+                </svg>
+                <figcaption>From the side</figcaption>
+            </figure>
+            <figure>
+                <svg viewBox="-115 -115 230 230" role="img" aria-label="The shadow from above with north up">
+                    <defs><clipPath id="round"><circle r="100" /></clipPath></defs>
+                    <circle r="100" class="ground" />
+                    <path d="@TipPath(h, 95 / reach)" class="tips" clip-path="url(#round)" />
+                    <line x1="0" y1="0" x2="@N(Math.Sin(direction * Math.PI / 180) * len * 95 / reach)" y2="@N(-Math.Cos(direction * Math.PI / 180) * len * 95 / reach)" class="cast" />
+                    <circle r="4" class="object" />
+                    <text y="-103" text-anchor="middle">N</text><text x="108" y="4" text-anchor="middle">E</text>
+                    <text y="112" text-anchor="middle">S</text><text x="-108" y="4" text-anchor="middle">W</text>
+                </svg>
+                <figcaption>From above. The dotted line is where the tip moves during the day.</figcaption>
+            </figure>
+        </div>
+    }
+    <p class="muted">For level ground. On a slope the shadow is longer downhill and shorter uphill.</p>
+</div>
+
+@code {
+    private bool _fromShadow, _moonlight;
+    private double _value = 1.8;
+    private string _unit = "m";
+
+    private void SetValue(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value as string, System.Globalization.CultureInfo.InvariantCulture, out var v) && v is > 0 and <= 10000) _value = v;
+    }
+
+    private string TipPath(double height, double scale)
+    {
+        var sb = new System.Text.StringBuilder();
+        var drawing = false;
+        foreach (var s in State.Day.Samples)
+        {
+            var p = Astronomy.Refract(_moonlight ? s.Moon : s.Sun);
+            // Very long shadows are far outside the picture; stop at five times its radius.
+            if (Shadow.Length(height, p.Altitude) is not { } len || len * scale > 500) { drawing = false; continue; }
+            var a = Shadow.Direction(p.Azimuth) * Math.PI / 180;
+            sb.Append(drawing ? 'L' : 'M').Append(N(Math.Sin(a) * len * scale)).Append(' ').Append(N(-Math.Cos(a) * len * scale));
+            drawing = true;
+        }
+        return sb.ToString();
+    }
+}

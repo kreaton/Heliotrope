@@ -1,0 +1,96 @@
+@page "/alerts"
+@inherits StateComponent
+@inject AlertService Alerts
+@inject Browser Browser
+
+<PageTitle>Alerts – Heliotrope</PageTitle>
+<div class="page">
+    <h1>Alerts</h1>
+    <p>Choose the events you want to catch at <strong>@State.Place.Name</strong>.</p>
+    <div class="alert-grid">
+        <fieldset><legend>Sun</legend>@foreach (var k in Enum.GetValues<SkyEventKind>().Where(k => k < SkyEventKind.Moonrise)) { @Option(k) }</fieldset>
+        <fieldset><legend>Moon</legend>@foreach (var k in Enum.GetValues<SkyEventKind>().Where(k => k >= SkyEventKind.Moonrise)) { @Option(k) }</fieldset>
+        <section>
+            <label>Remind me <select value="@Alerts.Settings.LeadMinutes" @onchange="SetLead">
+                @foreach (var m in new[] { 0, 5, 10, 15, 30, 60, 120 })
+                {
+                    <option value="@m">@(m == 0 ? "when it happens" : m < 60 ? $"{m} minutes before" : m == 60 ? "1 hour before" : "2 hours before")</option>
+                }
+            </select></label>
+
+            <h2>In your calendar</h2>
+            <p>Reminders from your phone or computer's own calendar work even when this app is closed.</p>
+            <div class="row">
+                <select aria-label="Period" @bind="_days"><option value="30">Next 30 days</option><option value="90">Next 90 days</option><option value="365">Next year</option></select>
+                <button class="primary" disabled="@(_busy || Alerts.Settings.Kinds.Count == 0)" @onclick="Export">@(_busy ? "Working…" : "Download calendar file")</button>
+            </div>
+
+            <h2>In this browser</h2>
+            <p>Notifications here only come while the app is open.</p>
+            <button aria-pressed="@Alerts.Settings.Enabled" @onclick="Toggle">@(Alerts.Settings.Enabled ? "Turn off notifications" : "Turn on notifications")</button>
+            @if (_status is not null) { <p role="status">@_status</p> }
+
+            <h2>Coming up</h2>
+            <ul class="events">
+                @foreach (var e in _next)
+                {
+                    <li class="note"><i class="dot @(e.IsMoon ? "moon" : "sun")"></i><span>@e.Name</span><time>@e.Time.ToString("ddd d MMM HH:mm")</time></li>
+                }
+            </ul>
+            @if (_next.Count == 0) { <p class="muted">Nothing chosen happens in the next 30 days.</p> }
+        </section>
+    </div>
+</div>
+
+@code {
+    private int _days = 90;
+    private bool _busy;
+    private string? _status;
+    private List<SkyEvent> _next = [];
+
+    protected override void OnInitialized() { base.OnInitialized(); Update(); }
+
+    private void Update()
+    {
+        // Daily events fill the list within a few days; only rare ones need the longer look ahead.
+        _next = Alerts.Between(DateTimeOffset.UtcNow, 3);
+        if (_next.Count < 8) _next = Alerts.Between(DateTimeOffset.UtcNow, 30);
+        _next = _next.Take(8).ToList();
+    }
+
+    private RenderFragment Option(SkyEventKind kind) =>
+        @<label class="check"><input type="checkbox" checked="@Alerts.Settings.Kinds.Contains(kind)" @onchange="e => Choose(kind, (bool)e.Value!)" /> @SkyEvent.NameOf(kind)</label>;
+
+    private async Task Choose(SkyEventKind kind, bool on)
+    {
+        Alerts.Settings.Kinds.Remove(kind);
+        if (on) Alerts.Settings.Kinds.Add(kind);
+        await Alerts.SaveAsync();
+        Update();
+    }
+
+    private async Task SetLead(ChangeEventArgs e)
+    {
+        Alerts.Settings.LeadMinutes = int.Parse((string)e.Value!);
+        await Alerts.SaveAsync();
+    }
+
+    private async Task Toggle()
+    {
+        Alerts.Settings.Enabled = !Alerts.Settings.Enabled;
+        _status = null;
+        if (Alerts.Settings.Enabled && await Browser.AskNotifyAsync() != "granted")
+            _status = "The browser does not allow notifications here, so alerts will only show inside the app.";
+        await Alerts.SaveAsync();
+    }
+
+    private async Task Export()
+    {
+        _busy = true;
+        await Task.Delay(30); // let the button show it is working
+        var now = DateTimeOffset.UtcNow;
+        var text = CalendarFile.Create(Alerts.Between(now, _days), State.Place, Alerts.Settings.LeadMinutes, now);
+        await Browser.DownloadAsync("sun-and-moon.ics", "text/calendar", text);
+        _busy = false;
+    }
+}

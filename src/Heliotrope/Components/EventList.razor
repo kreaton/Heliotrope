@@ -1,0 +1,13 @@
+@inherits StateComponent
+<ul class="events">
+    @if (Day.SunNote is { } sun) { <li class="note"><i class="dot sun"></i><span>Sun: @sun.ToLowerInvariant()</span></li> }
+    @if (Day.MoonNote is { } moon) { <li class="note"><i class="dot moon"></i><span>Moon: @moon.ToLowerInvariant()</span></li> }
+    @foreach (var e in Day.Events)
+    {
+        <li><button @onclick="() => State.SetTime(e.Time)"><i class="dot @(e.IsMoon ? "moon" : "sun")"></i><span>@e.Name</span><time>@Clock(e.Time)</time></button></li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public SkyDay Day { get; set; } = default!;
+}

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- A day's arc over the horizon: the sun on its way up, the crescent moon on its way down. -->
+  <rect width="1024" height="1024" fill="#16213f"/>
+  <rect y="664" width="1024" height="360" fill="#0b1122"/>
+  <path d="M212 664a300 300 0 0 1 600 0" fill="none" stroke="#5d6f9f" stroke-width="16" stroke-dasharray="2 44" stroke-linecap="round"/>
+  <rect x="172" y="656" width="680" height="16" rx="8" fill="#ffc14d"/>
+  <circle cx="352" cy="410" r="118" fill="#ffc14d"/>
+  <path d="M716 352a108 108 0 1 0 74 168a88 88 0 1 1 -74 -168z" fill="#c9d8ff"/>
+</svg>

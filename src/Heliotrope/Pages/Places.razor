@@ -1,0 +1,96 @@
+@page "/places"
+@inherits StateComponent
+@inject PlaceLookup Lookup
+
+<PageTitle>Places – Heliotrope</PageTitle>
+<div class="page">
+    <h1>Places</h1>
+    <form class="row" @onsubmit="Find">
+        <input type="search" class="grow" aria-label="Place name or coordinates" placeholder="Place name, or coordinates like 55.6761, 12.5683" @bind="_query" />
+        <button class="primary" disabled="@_busy">Find</button>
+        <button type="button" @onclick="Locate">My location</button>
+    </form>
+    @if (_status is not null) { <p role="status">@_status</p> }
+    @if (_hits.Count > 0)
+    {
+        <ul class="place-list">
+            @foreach (var p in _hits)
+            {
+                <li><button @onclick="() => Select(p)"><strong>@p.Name</strong><span>@p.Coordinates</span></button></li>
+            }
+        </ul>
+    }
+    <div class="places">
+        <section>
+            <h2>Current place</h2>
+            <label>Name <input value="@_name" @oninput="e => _name = (string)e.Value!" maxlength="100" /></label>
+            <label>Notes <textarea rows="5" value="@_notes" @oninput="e => _notes = (string)e.Value!" placeholder="Parking, the best spot, what to bring…"></textarea></label>
+            <p class="muted">@State.Place.Coordinates · @State.Zone.Id.Replace('_', ' ')</p>
+            <button class="primary" @onclick="Save">@(State.IsSaved ? "Save changes" : "Save place")</button>
+            @if (_saved is not null) { <span role="status">@_saved</span> }
+        </section>
+        <section>
+            <h2>Saved places</h2>
+            @if (State.Saved.Count == 0) { <p class="muted">None yet. Find a place above or pick one on the map, then save it here.</p> }
+            <ul class="place-list">
+                @foreach (var p in State.Saved)
+                {
+                    <li>
+                        <button @onclick="() => Select(p)"><strong>@p.Name</strong><span>@p.Coordinates</span></button>
+                        <button class="remove" @onclick="() => State.RemoveAsync(p)" aria-label="@($"Remove {p.Name}")">Remove</button>
+                    </li>
+                }
+            </ul>
+        </section>
+    </div>
+    <p class="muted">Search and time zones by <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>, place names from GeoNames. Your places and notes are kept in this browser only.</p>
+</div>
+
+@code {
+    private string _query = "", _name = "", _notes = "";
+    private string? _status, _saved;
+    private bool _busy;
+    private List<Place> _hits = [];
+
+    protected override void OnInitialized() { base.OnInitialized(); Fill(); }
+
+    private void Fill() => (_name, _notes, _saved) = (State.Place.Name, State.Place.Notes, null);
+
+    private async Task Find()
+    {
+        if (string.IsNullOrWhiteSpace(_query)) return;
+        (_status, _hits, _busy) = (null, [], true);
+        if (Coordinates.TryParse(_query, out var lat, out var lon))
+        {
+            _status = await Lookup.GoToAsync(lat, lon);
+            Fill();
+        }
+        else if (await Lookup.SearchAsync(_query) is { } hits)
+        {
+            _hits = hits;
+            if (hits.Count == 0) _status = $"No place found for “{_query}”. Try a nearby town, or paste coordinates.";
+        }
+        else _status = "The place search could not be reached. Check your connection, or paste coordinates.";
+        _busy = false;
+    }
+
+    private async Task Locate()
+    {
+        _status = await Lookup.UseMyLocationAsync();
+        Fill();
+    }
+
+    private async Task Select(Place place)
+    {
+        await State.SetPlaceAsync(place);
+        _hits = [];
+        Fill();
+    }
+
+    private async Task Save()
+    {
+        var ok = await State.SavePlaceAsync(_name, _notes);
+        Fill();
+        _saved = ok ? "Saved." : "The browser would not store it.";
+    }
+}

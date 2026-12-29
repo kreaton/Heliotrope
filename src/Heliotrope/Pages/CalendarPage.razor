@@ -1,0 +1,124 @@
+@page "/calendar"
+@inherits StateComponent
+@inject NavigationManager Nav
+@inject IJSRuntime Js
+
+<PageTitle>Calendar – Heliotrope</PageTitle>
+<div class="page">
+    <div class="page-head">
+        <h1>@_month.ToString("MMMM yyyy")</h1>
+        <div class="month-nav">
+            <button class="icon" aria-label="Previous month" disabled="@(_month <= new DateOnly(1900, 1, 1))" @onclick="() => Go(_month.AddMonths(-1))">‹</button>
+            <select aria-label="Month" value="@_month.Month" @onchange="e => Go(new(_month.Year, int.Parse((string)e.Value!), 1))">
+                @for (var m = 1; m <= 12; m++)
+                {
+                    <option value="@m">@(new DateOnly(2000, m, 1).ToString("MMMM"))</option>
+                }
+            </select>
+            <input type="number" aria-label="Year" min="1900" max="2100" value="@_month.Year" @onchange="PickYear" />
+            <button class="icon" aria-label="Next month" disabled="@(_month >= new DateOnly(2100, 12, 1))" @onclick="() => Go(_month.AddMonths(1))">›</button>
+        </div>
+    </div>
+    <div class="calendar">
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Date</th><th>Sunrise</th><th>Sunset</th><th>Day length</th><th>Moonrise</th><th>Moonset</th><th>Moon</th></tr></thead>
+                <tbody>
+                    @foreach (var d in _days)
+                    {
+                        var phase = _lunar.FirstOrDefault(e => DateOnly.FromDateTime(e.Time.DateTime) == d.Date && e.Kind < SkyEventKind.Perigee);
+                        <tr class="@(d.Date == State.Date ? "selected" : "")" @onclick="() => Pick(d.Date)">
+                            <th scope="row"><button aria-pressed="@(d.Date == State.Date)">@d.Date.ToString("ddd d")</button></th>
+                            @if (d.SunNote is { } note) { <td colspan="2" class="muted">@note</td> }
+                            else { <td>@Clock(d.Time(SkyEventKind.Sunrise))</td><td>@Clock(d.Time(SkyEventKind.Sunset))</td> }
+                            <td class="length">@Span(d.DayLength)</td>
+                            @if (d.MoonNote is { } moonNote) { <td colspan="2" class="muted">@moonNote</td> }
+                            else { <td>@Clock(d.Time(SkyEventKind.Moonrise))</td><td>@Clock(d.Time(SkyEventKind.Moonset))</td> }
+                            <td class="moon-cell"><MoonDisc Elongation="Astronomy.Elongation(d.Start.AddHours(12))" South="State.Place.Lat < 0" Size="22" /> @phase?.Name</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <aside id="day-details">
+            <h2>@State.Date.ToString("dddd d MMMM")</h2>
+            <p class="day-length">Day length <strong>@Span(State.Day.DayLength)</strong></p>
+            <EventList Day="State.Day" />
+            <p class="actions"><button @onclick="@(() => Nav.NavigateTo(""))">Show on the map</button> <button @onclick="@(() => Nav.NavigateTo("sky"))">Show in the sky</button></p>
+            <details>
+                <summary>Hour by hour</summary>
+                <table class="hourly">
+                    <thead><tr><th>Time</th><th>Sun alt.</th><th>Sun az.</th><th>Moon alt.</th><th>Moon az.</th></tr></thead>
+                    <tbody>
+                        @foreach (var s in State.Day.Samples.SkipLast(1))
+                        {
+                            var t = TimeZoneInfo.ConvertTime(s.Time, State.Zone);
+                            if (t.Minute != 0) { continue; }
+                            var sun = Astronomy.Refract(s.Sun);
+                            var moon = Astronomy.Refract(s.Moon);
+                            <tr><th scope="row">@Clock(t)</th><td>@Deg(sun.Altitude)</td><td>@Deg(sun.Azimuth)</td><td>@Deg(moon.Altitude)</td><td>@Deg(moon.Azimuth)</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </details>
+            <h2>The moon in @_month.Year</h2>
+            <ul class="year-moon">
+                @foreach (var e in _lunar.Where(e => e.Kind is SkyEventKind.NewMoon or SkyEventKind.FullMoon or SkyEventKind.Perigee or SkyEventKind.Apogee))
+                {
+                    <li><button @onclick="() => Show(e)"><span>@e.Name</span><time>@e.Time.ToString("d MMM HH:mm")</time></button></li>
+                }
+            </ul>
+        </aside>
+    </div>
+</div>
+
+@code {
+    private DateOnly _month;
+    private List<SkyDay> _days = [];
+    private List<SkyEvent> _lunar = [];
+    private (Place, DateOnly) _key;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Go(new(State.Date.Year, State.Date.Month, 1));
+        State.Changed += PlaceChanged;
+    }
+
+    private void PlaceChanged() => Go(_month);
+
+    private void Go(DateOnly month)
+    {
+        _month = month;
+        if (_key == (State.Place, month)) return;
+        var sameYear = _key.Item1 == State.Place && _key.Item2.Year == month.Year;
+        _key = (State.Place, month);
+        _days = Enumerable.Range(0, DateTime.DaysInMonth(month.Year, month.Month))
+            .Select(i => SkyCalculator.Day(month.AddDays(i), State.Zone, State.Place.Lat, State.Place.Lon, 15)).ToList();
+        if (!sameYear)
+            _lunar = SkyCalculator.LunarEvents(SkyCalculator.StartOfDay(new(month.Year, 1, 1), State.Zone), SkyCalculator.StartOfDay(new(month.Year + 1, 1, 1), State.Zone), State.Zone);
+    }
+
+    private async Task Pick(DateOnly date)
+    {
+        State.SetDate(date);
+        await Js.InvokeVoidAsync("tracker.reveal", "day-details");
+    }
+
+    private void Show(SkyEvent e)
+    {
+        Go(new(e.Time.Year, e.Time.Month, 1));
+        State.SetTime(e.Time);
+    }
+
+    private void PickYear(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value as string, out var year) && year is >= 1900 and <= 2100) Go(new(year, _month.Month, 1));
+    }
+
+    public override void Dispose()
+    {
+        State.Changed -= PlaceChanged;
+        base.Dispose();
+    }
+}

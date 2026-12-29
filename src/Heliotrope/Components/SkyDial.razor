@@ -1,0 +1,114 @@
+@inherits StateComponent
+@* The sky seen from above with north up: the rim is the horizon and the centre is straight overhead. *@
+<svg class="dial" viewBox="-120 -120 240 240" role="img" aria-label="Compass with the paths of the sun and moon">
+    <circle r="100" class="rim" />
+    <circle r="66.7" class="ring" /><circle r="33.3" class="ring" />
+    @for (var a = 0; a < 360; a += 10)
+    {
+        var (x1, y1) = Rim(a, 100);
+        var (x2, y2) = Rim(a, a % 30 == 0 ? 105 : 102.5);
+        <line x1="@N(x1)" y1="@N(y1)" x2="@N(x2)" y2="@N(y2)" class="tick" />
+    }
+    @foreach (var (a, name) in new[] { (0, "N"), (90, "E"), (180, "S"), (270, "W") })
+    {
+        var (x, y) = Rim(a, 112);
+        <g><text x="@N(x)" y="@N(y)" class="cardinal">@name</text></g>
+    }
+    @if (Shows(MapLayer.June)) { <path d="@Season(0)" class="path june" /> }
+    @if (Shows(MapLayer.Equinox)) { <path d="@Season(1)" class="path equinox" /> }
+    @if (Shows(MapLayer.December)) { <path d="@Season(2)" class="path december" /> }
+    @if (Shows(MapLayer.Moon)) { <path d="@_moon" class="path moon" /> }
+    @if (Shows(MapLayer.Sun))
+    {
+        <path d="@_sun" class="path sun" />
+        @foreach (var (x, y, label) in _hours)
+        {
+            <circle cx="@N(x)" cy="@N(y)" r="1.7" class="hour" />
+            <g><text x="@N(x)" y="@N(y - 4.5)" class="hour-label">@label</text></g>
+        }
+    }
+    @if (Shows(MapLayer.RiseSet))
+    {
+        @foreach (var (x, y, body) in _edges.Where(e => Shows(e.Item3)))
+        {
+            <line x1="0" y1="0" x2="@N(x)" y2="@N(y)" class="edge @(body == MapLayer.Moon ? "moon" : "sun")" />
+        }
+    }
+    @if (Shows(MapLayer.Moon) && State.Moon is var m)
+    {
+        var (rx, ry) = Rim(m.Azimuth, 100);
+        var (x, y) = Point(m);
+        <line x1="0" y1="0" x2="@N(rx)" y2="@N(ry)" class="now moon @(m.Altitude < 0 ? "below" : "")" />
+        @if (m.Altitude >= 0) { <circle cx="@N(x)" cy="@N(y)" r="5" class="body moon" /> }
+    }
+    @if (Shows(MapLayer.Sun) && State.Sun is var s)
+    {
+        var (rx, ry) = Rim(s.Azimuth, 100);
+        var (x, y) = Point(s);
+        <line x1="0" y1="0" x2="@N(rx)" y2="@N(ry)" class="now sun @(s.Altitude < 0 ? "below" : "")" />
+        @if (s.Altitude >= 0) { <circle cx="@N(x)" cy="@N(y)" r="6" class="body sun" /> }
+    }
+    <circle r="2.2" class="here" />
+</svg>
+
+@code {
+    private SkyDay? _drawn;
+    private string _sun = "", _moon = "";
+    private SkyDay[]? _seasonDays;
+    private readonly string?[] _seasons = new string?[3];
+    private List<(double, double, MapLayer)> _edges = [];
+    private List<(double, double, string)> _hours = [];
+
+    private bool Shows(MapLayer layer) => State.Layers.Contains(layer);
+
+    // Only worked out when switched on.
+    private string Season(int i)
+    {
+        var days = State.Seasons;
+        if (!ReferenceEquals(days, _seasonDays)) { _seasonDays = days; Array.Clear(_seasons); }
+        return _seasons[i] ??= Path(days[i], s => s.Sun);
+    }
+
+    protected override void OnInitialized() { base.OnInitialized(); Draw(); }
+    protected override bool ShouldRender() { Draw(); return true; }
+
+    private void Draw()
+    {
+        var day = State.Day;
+        if (ReferenceEquals(day, _drawn)) return;
+        _drawn = day;
+        _sun = Path(day, s => s.Sun);
+        _moon = Path(day, s => s.Moon);
+        _hours = day.Samples.Where(s => s.Sun.Altitude > 0)
+            .Select(s => (Local: TimeZoneInfo.ConvertTime(s.Time, State.Zone), Pos: Point(s.Sun)))
+            .Where(p => p.Local.Minute == 0 && p.Local.Hour % 2 == 0)
+            .Select(p => (p.Pos.X, p.Pos.Y, p.Local.ToString("HH"))).ToList();
+        _edges = day.Events.Where(e => e.Kind is SkyEventKind.Sunrise or SkyEventKind.Sunset or SkyEventKind.Moonrise or SkyEventKind.Moonset)
+            .Select(e =>
+            {
+                var p = e.IsMoon ? Astronomy.MoonPosition(e.Time, State.Place.Lat, State.Place.Lon) : Astronomy.SunPosition(e.Time, State.Place.Lat, State.Place.Lon);
+                var (x, y) = Rim(p.Azimuth, 100);
+                return (x, y, e.IsMoon ? MapLayer.Moon : MapLayer.Sun);
+            }).ToList();
+    }
+
+    private static (double X, double Y) Rim(double azimuth, double r) =>
+        (r * Math.Sin(azimuth * Math.PI / 180), -r * Math.Cos(azimuth * Math.PI / 180));
+
+    private static (double X, double Y) Point(SkyPosition p) => Rim(p.Azimuth, (90 - Math.Max(0, p.Altitude)) / 90 * 100);
+
+    private static string Path(SkyDay day, Func<Sample, SkyPosition> body)
+    {
+        var sb = new System.Text.StringBuilder();
+        var drawing = false;
+        foreach (var s in day.Samples)
+        {
+            var p = Astronomy.Refract(body(s));
+            if (p.Altitude < -0.5) { drawing = false; continue; }
+            var (x, y) = Point(p);
+            sb.Append(drawing ? 'L' : 'M').Append(N(x)).Append(' ').Append(N(y));
+            drawing = true;
+        }
+        return sb.ToString();
+    }
+}

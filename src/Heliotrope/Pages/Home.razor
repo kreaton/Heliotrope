@@ -1,0 +1,96 @@
+@page "/"
+@inherits StateComponent
+@inject IJSRuntime Js
+@inject PlaceLookup Lookup
+@{
+    var sun = State.Sun;
+    var moon = State.Moon;
+    var elongation = Astronomy.Elongation(State.Time);
+}
+<PageTitle>Heliotrope</PageTitle>
+<h1 class="visually-hidden">Map</h1>
+<div class="map-page">
+    <div class="map-wrap">
+        <div id="map" @ref="_map"></div>
+        <div class="dial-box" id="dial"><SkyDial /></div>
+        <button class="locate" @onclick="Locate">My location</button>
+        @if (_warning is not null) { <p class="map-warning" role="status">@_warning</p> }
+    </div>
+    <div class="layers" role="group" aria-label="Show on the map">
+        @foreach (var (layer, css, name) in LayerNames)
+        {
+            <button class="@css" aria-pressed="@(State.Layers.Contains(layer) ? "true" : "false")" @onclick="() => State.ToggleLayerAsync(layer)">@name</button>
+        }
+    </div>
+    <aside class="side">
+        <div class="bodies">
+            <section>
+                <h2><i class="dot sun"></i>Sun</h2>
+                <p class="big">@Deg(sun.Altitude)</p>
+                <p>@(sun.Altitude < 0 ? "below the horizon" : "above the horizon")</p>
+                <p>@Deg(sun.Azimuth) @Compass(sun.Azimuth)</p>
+            </section>
+            <section>
+                <h2><i class="dot moon"></i>Moon</h2>
+                <p class="big">@Deg(moon.Altitude)</p>
+                <p>@(moon.Altitude < 0 ? "below the horizon" : "above the horizon")</p>
+                <p>@Deg(moon.Azimuth) @Compass(moon.Azimuth)</p>
+            </section>
+        </div>
+        <div class="phase">
+            <MoonDisc Elongation="elongation" South="State.Place.Lat < 0" Size="52" />
+            <p><strong>@Astronomy.PhaseName(elongation)</strong><br />@((Astronomy.Illumination(State.Time) * 100).ToString("0"))% lit · @((Astronomy.Moon(State.Time).DistanceKm / 1000).ToString("0")) 000 km away</p>
+        </div>
+        <p class="day-length">Day length <strong>@Span(State.Day.DayLength)</strong></p>
+        <EventList Day="State.Day" />
+        @if (!string.IsNullOrWhiteSpace(State.Place.Notes))
+        {
+            <h2>Notes</h2>
+            <p class="notes">@State.Place.Notes</p>
+        }
+    </aside>
+</div>
+
+@code {
+    private static readonly (MapLayer, string, string)[] LayerNames =
+    [
+        (MapLayer.Sun, "sun", "Sun"), (MapLayer.Moon, "moon", "Moon"), (MapLayer.RiseSet, "riseset", "Rise and set"),
+        (MapLayer.June, "june", "June solstice"), (MapLayer.Equinox, "equinox", "Equinox"), (MapLayer.December, "december", "December solstice"),
+    ];
+
+    private ElementReference _map;
+    private DotNetObjectReference<Home>? _self;
+    private Place? _shown;
+    private string? _warning;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            _shown = State.Place;
+            await Js.InvokeVoidAsync("tracker.map.start", _map, "dial", _self, _shown.Lat, _shown.Lon);
+        }
+        else if (_self is not null && _shown is not null && !_shown.SameSpot(State.Place))
+        {
+            _shown = State.Place;
+            await Js.InvokeVoidAsync("tracker.map.move", _shown.Lat, _shown.Lon);
+        }
+    }
+
+    [JSInvokable]
+    public async Task Picked(double lat, double lon)
+    {
+        _warning = await Lookup.GoToAsync(lat, lon);
+        StateHasChanged();
+    }
+
+    private async Task Locate() => _warning = await Lookup.UseMyLocationAsync();
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        _ = Js.InvokeVoidAsync("tracker.map.stop");
+        _self?.Dispose();
+    }
+}
